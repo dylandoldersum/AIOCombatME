@@ -1,0 +1,34 @@
+return {
+    manualName      = "",
+    selectedIndex   = 2,
+    scanDistance    = 30,
+    trackedSkill    = 1,
+    capturedNames   = {
+        "Herman",
+        "Troll shaman",
+        "Ozan",
+        "Wounded Soldier",
+        "Corporal Boothe",
+        "Troll chucker",
+    },
+    capturedDisplay = {
+        "Herman  (Lv.?  |  1 tiles)",
+        "Troll shaman  (Lv.7  |  2 tiles)",
+        "Ozan  (Lv.?  |  5 tiles)",
+        "Wounded Soldier  (Lv.?  |  20 tiles)",
+        "Corporal Boothe  (Lv.?  |  24 tiles)",
+        "Troll chucker  (Lv.7  |  27 tiles)",
+    },
+    eatFood         = true,
+    eatThreshold    = 60,
+    foodList        = {
+        { id = 385, name = "Shark" },
+    },
+    lootEnabled     = true,
+    buryBones       = false,
+    lootList        = {
+        { id = 12159, name = "Green charm", price = 0 },
+        { id = 12158, name = "Gold charm", price = 0 },
+        { id = 207, name = "Grimy ranarr", price = 1913 },
+    },
+}
