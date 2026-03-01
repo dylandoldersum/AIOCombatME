@@ -1,0 +1,10 @@
+# Lua compiled
+*.luac
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+*.swp
