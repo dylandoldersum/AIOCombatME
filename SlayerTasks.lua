@@ -20,9 +20,9 @@ return {
         { name = "Cave crawlers",     taskId = 37, location = { x = 0, y = 0, z = 0 },       requirements = {} },
         { name = "Cockatrice",        taskId = 44, location = { x = 0, y = 0, z = 0 },       requirements = {} },
         {
-            name = "Crocodiles",
+            name = "Crocodile",
             taskId = 65,
-            location = { x = 3286, y = 3156, z = 0 },
+            location = { x = 3305, y = 2921, z = 0 },
             requirements = { { id = 1831, name = "Waterskin(4)", minQty = 5 } }
         },
         { name = "Cyclopes",       taskId = 108, location = { x = 2842, y = 9891, z = 0 }, requirements = {} },
@@ -35,7 +35,7 @@ return {
         { name = "Ice giants",     taskId = 15,  location = { x = 3007, y = 9582, z = 0 }, requirements = {} },
         { name = "Ice warriors",   taskId = 19,  location = { x = 3013, y = 9580, z = 0 }, requirements = {} },
         { name = "Infernal mages", taskId = 40,  location = { x = 3432, y = 3541, z = 0 }, requirements = {} },
-        { name = "Jellies",        taskId = 50,  location = { x = 0, y = 0, z = 0 },       requirements = {} },
+        { name = "Jelly",          taskId = 50,  location = { x = 0, y = 0, z = 0 },       requirements = {} },
         { name = "Jungle horrors", taskId = 81,  location = { x = 3726, y = 2972, z = 0 }, requirements = {} },
         { name = "Killerwatts",    taskId = 73,  location = { x = 0, y = 0, z = 0 },       requirements = {} },
         { name = "Lesser demons",  taskId = 28,  location = { x = 3430, y = 3524, z = 0 }, requirements = {} },

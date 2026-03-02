@@ -1,38 +1,12 @@
-ScriptName               = "AIO Combat"
-Author                   = "MemoryError"
-ScriptVersion            = "1.3.0"
-ReleaseDate              = "01-03-2026"
+ScriptName    = "AIO Combat"
+Author        = "MemoryError"
+ScriptVersion = "1.3.0"
+ReleaseDate   = "01-03-2026"
 
 ---@diagnostic disable: undefined-global
-local API                = require("api")
-local GUILib             = require("gui_lib")
+local API     = require("api")
+local GUILib  = require("gui_lib")
 
-local _scriptDir         = debug.getinfo(1, "S").source:sub(2):match("^(.*[\\/])") or ""
-local SLAYER_MASTERS     = dofile(_scriptDir .. "SlayerMasters.lua") or {}
-local SLAYER_TASKS       = dofile(_scriptDir .. "SlayerTasks.lua")   or {}
-local SLAYER_MASTER_NAMES = {}
-for _, m in ipairs(SLAYER_MASTERS) do
-    SLAYER_MASTER_NAMES[#SLAYER_MASTER_NAMES + 1] = m.name
-end
-
--- Lookup: SLAYER_TASK_BY_NAME[masterName][lowerCaseTaskName] = task entry
-local SLAYER_TASK_BY_NAME = {}
-for masterName, tasks in pairs(SLAYER_TASKS) do
-    SLAYER_TASK_BY_NAME[masterName] = {}
-    for _, task in ipairs(tasks) do
-        SLAYER_TASK_BY_NAME[masterName][task.name:lower()] = task
-    end
-end
-
--- Lookup: SLAYER_TASK_BY_ID[taskId] = task entry  (only for known IDs > 0)
-local SLAYER_TASK_BY_ID = {}
-for _, tasks in pairs(SLAYER_TASKS) do
-    for _, task in ipairs(tasks) do
-        if task.taskId and task.taskId > 0 then
-            SLAYER_TASK_BY_ID[task.taskId] = task
-        end
-    end
-end
 
 --------------------------------------------------------------------------------
 -- STATE
@@ -81,14 +55,6 @@ local wikiNpcName        = ""
 local wikiLastFetched    = ""
 local wikiFetchPending   = false
 
--- Slayer
-local slayerEnabled      = false
-local slayerMasterIndex  = 1
-local slayerPhase        = "idle"    -- idle | to_master | get_task | killing
-local slayerTaskName     = ""        -- current task monster name (manual or auto)
-local slayerKillCount    = 0         -- kills done this task (display)
-local currentSlayerTask  = nil       -- task entry from SlayerTasks.lua (has location + requirements)
-
 -- Presets
 local saveName           = ""
 local savesList          = {}
@@ -104,11 +70,7 @@ local function getTargetName()
 end
 
 local function UseAbilityByName(skillName)
-    local ability = UTILS.getSkillOnBar(skillName)
-    if ability ~= nil then
-        return API.DoAction_Ability_Direct(ability, 1, API.OFF_ACT_GeneralInterface_route)
-    end
-    return false
+    return API.DoAction_Ability(skillName, 1, API.OFF_ACT_GeneralInterface_route, false)
 end
 
 local function scanNearbyNPCs()
@@ -208,15 +170,16 @@ local function eatFoodFromInv()
     if not eatFood or #foodList == 0 then return end
     local hpPct = API.GetHPrecent()
     if hpPct > eatThreshold then return end
-
     -- Find first food item in inventory that matches our list
     local foodIds = {}
+    print(foodList)
     for _, entry in ipairs(foodList) do foodIds[entry.id] = true end
-
+    print(foodIds)
     for _, item in ipairs(Inventory:GetItems()) do
+        print(item.name)
         if item.id and foodIds[item.id] then
             print("[Food] Eating " .. (item.name or item.id) .. " at " .. string.format("%.0f", hpPct) .. "% HP")
-            API.DoAction_Inventory1(item.id, 0, 2, API.OFF_ACT_GeneralInterface_route)
+            UseAbilityByName("Eat Food")
             API.RandomSleep2(300, 50, 30)
             return
         end
@@ -310,16 +273,18 @@ end
 
 local function fetchWikiDrops()
     local npc = wikiNpcName ~= "" and wikiNpcName or (getTargetName() or "")
-    if npc == "" then wikiFetchStatus = "Geen NPC naam ingevuld."; return end
+    if npc == "" then
+        wikiFetchStatus = "Geen NPC naam ingevuld."; return
+    end
 
-    wikiNpcName  = npc
-    wikiDrops    = {}
+    wikiNpcName      = npc
+    wikiDrops        = {}
 
     local wikiApiUrl = "https://runescape.wiki/api.php?action=query&prop=revisions&titles="
-                       .. npc:gsub(" ", "_")
-                       .. "&rvslots=*&rvprop=content&format=json"
+        .. npc:gsub(" ", "_")
+        .. "&rvslots=*&rvprop=content&format=json"
 
-    local resp = Http:Get(wikiApiUrl, { "User-Agent: AIOCombat/1.3 (RuneScape Lua bot; MemoryError)" })
+    local resp       = Http:Get(wikiApiUrl, { "User-Agent: AIOCombat/1.3 (RuneScape Lua bot; MemoryError)" })
 
     if not resp or resp.statusCode ~= 200 then
         wikiFetchStatus = "Fout: HTTP " .. (resp and tostring(resp.statusCode) or "geen antwoord")
@@ -354,9 +319,9 @@ local function fetchWikiDrops()
         local qty  = lineContent:match("quantity=([^|}\n]+)") or "1"
         local rar  = lineContent:match("rarity=([^|}\n]+)") or "?"
         if name then
-            name = name:match("^%s*(.-)%s*$")
-            qty  = qty:match("^%s*(.-)%s*$")
-            rar  = rar:match("^%s*(.-)%s*$")
+            name                      = name:match("^%s*(.-)%s*$")
+            qty                       = qty:match("^%s*(.-)%s*$")
+            rar                       = rar:match("^%s*(.-)%s*$")
             wikiDrops[#wikiDrops + 1] = { name = name, quantity = qty, rarity = rar, selected = false }
         end
     end
@@ -402,12 +367,8 @@ end
 
 -- Called after each kill: picks up ground items matching the loot list.
 local function lootGroundItems()
-    if not lootEnabled or #lootList == 0 then
-        print("[Loot] Skipped: lootEnabled=" .. tostring(lootEnabled) .. " lootList#=" .. #lootList)
-        return
-    end
+    if not lootEnabled or #lootList == 0 then return end
 
-    -- Build flat ID list and lookup set
     local wantedIds = {}
     local idList    = {}
     for _, entry in ipairs(lootList) do
@@ -415,49 +376,41 @@ local function lootGroundItems()
         idList[#idList + 1] = entry.id
     end
 
+    -- Ensure at least one free slot before looting
     if Inventory:IsFull() then
-        if buryBones then
-            print("[Loot] Inventory full, burying bones first")
-            buryBonesFromInv()
-        end
-        -- If still full, check if any loot item is not yet in inventory (needs a free slot).
-        -- Eat 1 food item to make room.
+        if buryBones then buryBonesFromInv() end
+
         if Inventory:IsFull() then
-            local invIds = {}
-            for _, item in ipairs(Inventory:GetItems()) do
-                if item.id then invIds[item.id] = true end
-            end
-            local needSlot = false
-            for id in pairs(wantedIds) do
-                if not invIds[id] then
-                    needSlot = true; break
-                end
-            end
-            if needSlot and eatFood then
+            -- Eat one food item to free a slot (bypasses HP threshold — need the space)
+            local freed = false
+            if #foodList > 0 then
                 local foodIds = {}
                 for _, entry in ipairs(foodList) do foodIds[entry.id] = true end
                 for _, item in ipairs(Inventory:GetItems()) do
-                    if item.id and item.slot and foodIds[item.id] then
-                        print("[Loot] Eating 1 food to free slot: " .. (item.name or item.id))
-                        API.DoAction_Inventory1(item.id, 0, 1, API.OFF_ACT_GeneralInterface_route)
+                    if item.id and foodIds[item.id] then
+                        print("[Loot] Eating food to free slot: " .. (item.name or item.id))
+                        UseAbilityByName("Eat Food")
                         API.RandomSleep2(600, 100, 50)
+                        freed = true
                         break
                     end
                 end
+            end
+
+            if not freed then
+                print("[Loot] Inventory full, no food left — teleporting to War's Retreat.")
+                teleportToWarRetreat()
+                return
             end
         end
     end
 
     local invBefore = snapshotInv()
-    print("[Loot] Calling DoAction_Loot_w for " .. #idList .. " item type(s)")
-
     API.DoAction_Loot_w(idList, 10, API.PlayerCoordfloat(), 10)
-
-    -- Wait for player to walk to pile and finish picking up
     API.WaitUntilMovingandAnimEnds(6, 40)
     API.RandomSleep2(300, 50, 50)
 
-    -- Diff inventory to track what was actually looted
+    -- Log picked-up items
     local invAfter = snapshotInv()
     local idToName = {}
     for _, item in ipairs(Inventory:GetItems()) do
@@ -465,294 +418,24 @@ local function lootGroundItems()
     end
 
     for id, amtAfter in pairs(invAfter) do
-        local gained = amtAfter - (invBefore[id] or 0)
-        if gained > 0 then
-            local name  = idToName[id] or ("ID " .. id)
-            local price = API.GetExchangePrice(id) or 0
-            if price < 0 then price = 0 end
-            -- Only log items that were intentionally looted
-            if wantedIds[id] then
+        if wantedIds[id] then
+            local gained = amtAfter - (invBefore[id] or 0)
+            if gained > 0 then
+                local name  = idToName[id] or ("ID " .. id)
+                local price = API.GetExchangePrice(id) or 0
+                if price < 0 then price = 0 end
                 local gpGained = price * gained
-                lootTotalGP = lootTotalGP + gpGained
+                lootTotalGP    = lootTotalGP + gpGained
                 if not lootLog[id] then
                     lootLog[id] = { name = name, qty = 0, gpEach = price, gpTotal = 0 }
                 end
                 lootLog[id].qty     = lootLog[id].qty + gained
                 lootLog[id].gpTotal = lootLog[id].gpTotal + gpGained
-            else
-                -- Drop items not in the loot list (accidentally taken from pile)
-                print("[Loot] Dropping unwanted: " .. name .. " x" .. gained)
-                for _, item in ipairs(Inventory:GetItems()) do
-                    if item.id == id and item.slot then
-                        API.DoAction_Interface(0x24, item.id, 8, 1473, 5, item.slot, API.OFF_ACT_GeneralInterface_route2,
-                            0, 0)
-                        API.RandomSleep2(70, 80, 40)
-                    end
-                end
             end
         end
     end
 end
 
---------------------------------------------------------------------------------
--- HELPERS — Slayer
---------------------------------------------------------------------------------
-
-local function nearCoords(x, y, threshold)
-    local pos = API.PlayerCoordfloat()
-    local dx  = pos.x - x
-    local dy  = pos.y - y
-    return (dx * dx + dy * dy) <= (threshold * threshold)
-end
-
--- Returns remaining slayer kills (VB 183).
-local function getSlayerRemaining()
-    return API.VB_FindPSettinOrder(183).state
-end
-
--- Returns the current slayer task creature ID (VB 185).
-local function getSlayerTaskId()
-    return API.VB_FindPSettinOrder(185).state
-end
-
--- Continue an open dialog by pressing space bar.
-local function continueDialog()
-    API.KeyboardPress2(0x20, 60, 120)
-    API.RandomSleep2(650, 100, 50)
-end
-
--- Returns the task entry from SlayerTasks for a given master + task name (case-insensitive).
-local function getTaskEntry(masterName, taskName)
-    local byName = SLAYER_TASK_BY_NAME[masterName]
-    if not byName then return nil end
-    return byName[taskName:lower()]
-end
-
--- Tries to detect the assigned task name from two sources (first match wins):
---   1. NPC dialog text (works while the dialog box is visible)
---   2. Recent chat messages (works after the dialog has closed)
--- Returns the matched task name (original case) or nil.
--- Detection order (first match wins):
---   1. VB 185 task ID → SLAYER_TASK_BY_ID lookup  (works at all times, instant)
---   2. NPC dialog text                             (works while dialog is open)
---   3. Recent chat messages                        (works after dialog closes)
-local function detectTaskName(masterName)
-    local tasks = SLAYER_TASKS[masterName]
-    if not tasks then return nil end
-
-    -- Source 1: VB 185 task ID lookup (fastest — works as long as player has an active task)
-    local taskId = getSlayerTaskId()
-    if taskId and taskId > 0 then
-        local entry = SLAYER_TASK_BY_ID[taskId]
-        if entry then return entry.name end
-    end
-
-    -- Source 2: NPC dialog text
-    local dlgText = API.Dialog_Read_NPC()
-    if dlgText and dlgText ~= "" then
-        local lower = dlgText:lower()
-        for _, task in ipairs(tasks) do
-            if lower:find(task.name:lower(), 1, true) then
-                return task.name
-            end
-        end
-    end
-
-    -- Source 3: Chat messages (RS3 prints "Slayer task: Kill X <creature>." in chatbox)
-    local chatMsg = API.ChatFind("layer task", 30)
-    if chatMsg and chatMsg.text and chatMsg.text ~= "" then
-        local lower = (chatMsg.text
-                    .. " " .. (chatMsg.text_extra1 or "")
-                    .. " " .. (chatMsg.text_extra2 or "")):lower()
-        for _, task in ipairs(tasks) do
-            if lower:find(task.name:lower(), 1, true) then
-                return task.name
-            end
-        end
-    end
-
-    return nil
-end
-
--- Returns true if all required inventory items are present.
--- On failure: sets currentStatus and returns false plus the missing requirement.
-local function checkRequirements(task)
-    if not task or not task.requirements or #task.requirements == 0 then
-        return true
-    end
-    local inv = Inventory:GetItems()
-    for _, req in ipairs(task.requirements) do
-        local count = 0
-        for _, item in ipairs(inv) do
-            if item.id == req.id then
-                count = count + (item.amount or 1)
-            end
-        end
-        if count < req.minQty then
-            currentStatus = "Ontbrekend: " .. req.name
-                .. "  (nodig: " .. req.minQty .. ", heb: " .. count .. ")"
-            return false
-        end
-    end
-    return true
-end
-
-local function runSlayerLoop()
-    local master = SLAYER_MASTERS[slayerMasterIndex]
-    if not master then
-        running = false
-        currentStatus = "Geen geldige slayer master geselecteerd."
-        return
-    end
-
-    -- First tick: decide where to start
-    if slayerPhase == "idle" then
-        local remaining = getSlayerRemaining()
-        if remaining > 0 then
-            -- Try to recover task name from chat if it's not set
-            if slayerTaskName == "" then
-                local detected = detectTaskName(master.name)
-                if detected then
-                    slayerTaskName    = detected
-                    currentSlayerTask = getTaskEntry(master.name, detected)
-                end
-            elseif not currentSlayerTask then
-                currentSlayerTask = getTaskEntry(master.name, slayerTaskName)
-            end
-            slayerPhase = slayerTaskName ~= "" and "killing" or "to_master"
-        else
-            slayerTaskName    = ""
-            currentSlayerTask = nil
-            slayerPhase       = "to_master"
-        end
-    end
-
-    -- ── Travel to master ──────────────────────────────────────────────────────
-    if slayerPhase == "to_master" then
-        if nearCoords(master.coords.x, master.coords.y, 6) then
-            slayerPhase = "get_task"
-        elseif API.ReadPlayerMovin2() then
-            local pos  = API.PlayerCoordfloat()
-            local dist = math.sqrt((pos.x - master.coords.x)^2 + (pos.y - master.coords.y)^2)
-            currentStatus = "Reizen naar " .. master.name .. "  (" .. math.floor(dist) .. " tiles)"
-            API.RandomSleep2(400, 50, 0)
-        else
-            local pos  = API.PlayerCoordfloat()
-            local dist = math.sqrt((pos.x - master.coords.x)^2 + (pos.y - master.coords.y)^2)
-            currentStatus = "Reizen naar " .. master.name .. "  (" .. math.floor(dist) .. " tiles)"
-            API.DoAction_WalkerW(WPOINT.new(master.coords.x, master.coords.y, master.coords.z))
-            API.RandomSleep2(600, 100, 50)
-        end
-
-    -- ── Talk to master → get task ─────────────────────────────────────────────
-    elseif slayerPhase == "get_task" then
-        -- Check_Dialog_Open = full dialog; Check_continue_Open = "click to continue" type
-        local dialogOpen = API.Check_Dialog_Open() or API.Check_continue_Open()
-        if dialogOpen then
-            -- Try to read the task name from NPC dialog while it is visible
-            if slayerTaskName == "" then
-                local detected = detectTaskName(master.name)
-                if detected then
-                    slayerTaskName    = detected
-                    currentSlayerTask = getTaskEntry(master.name, detected)
-                end
-            end
-            currentStatus = "Dialog: doorklikken..."
-            continueDialog()
-        else
-            currentStatus = "Task ophalen bij " .. master.name
-            Interact:NPC(master.name, "Get task",
-                WPOINT.new(master.coords.x, master.coords.y, master.coords.z), 8)
-            API.RandomSleep2(2000, 300, 200)
-        end
-
-        -- Transition to killing once the game confirms the task (VB 183 > 0)
-        local remaining = getSlayerRemaining()
-        if remaining > 0 then
-            -- Last-chance chat detection if dialog parsing missed it
-            if slayerTaskName == "" then
-                local detected = detectTaskName(master.name)
-                if detected then
-                    slayerTaskName    = detected
-                    currentSlayerTask = getTaskEntry(master.name, detected)
-                end
-            end
-            slayerPhase     = "killing"
-            slayerKillCount = 0
-            local nameStr   = slayerTaskName ~= "" and slayerTaskName
-                              or ("ID " .. getSlayerTaskId())
-            currentStatus   = "Task ontvangen: " .. nameStr .. "  (" .. remaining .. " kills)"
-        end
-
-    -- ── Kill assigned monsters ────────────────────────────────────────────────
-    elseif slayerPhase == "killing" then
-        local remaining = getSlayerRemaining()
-
-        -- Task finished → return to master
-        if remaining == 0 and slayerKillCount > 0 then
-            currentStatus     = "Task voltooid!  Terug naar " .. master.name
-            slayerKillCount   = 0
-            slayerTaskName    = ""
-            currentSlayerTask = nil
-            slayerPhase       = "to_master"
-            return
-        end
-
-        if slayerTaskName == "" then
-            currentStatus = "Geen task monster ingesteld — vul naam in bij Target."
-            API.RandomSleep2(1000, 0, 0)
-            return
-        end
-
-        -- Check inventory requirements (e.g. waterskins for crocodiles)
-        if not checkRequirements(currentSlayerTask) then
-            running = false
-            return
-        end
-
-        -- Travel to the task location if one is configured and we are not nearby
-        local loc = currentSlayerTask and currentSlayerTask.location
-        if loc and loc.x ~= 0 and not nearCoords(loc.x, loc.y, 12) then
-            if not API.ReadPlayerMovin2() then
-                API.DoAction_WalkerW(WPOINT.new(loc.x, loc.y, loc.z))
-            end
-            local pos  = API.PlayerCoordfloat()
-            local dist = math.sqrt((pos.x - loc.x)^2 + (pos.y - loc.y)^2)
-            currentStatus = "Reizen naar " .. slayerTaskName
-                .. "  (" .. math.floor(dist) .. " tiles)"
-            API.RandomSleep2(400, 50, 0)
-            return
-        end
-
-        eatFoodFromInv()
-        if eatFood and not hasFoodInInv() then
-            teleportToWarRetreat(); return
-        end
-
-        local hp    = API.GetTargetHealth()
-        local alive = hp > 0
-
-        if alive then
-            wasInCombat = true
-            currentStatus = "In combat: " .. slayerTaskName
-                .. "  HP: " .. hp
-                .. "  Resterend: " .. remaining
-            API.RandomSleep2(300, 50, 0)
-        else
-            if wasInCombat then
-                wasInCombat     = false
-                slayerKillCount = slayerKillCount + 1
-            end
-            lootGroundItems()
-            if buryBones then buryBonesFromInv() end
-            attackTarget(slayerTaskName)
-            currentStatus = "Aanvallen: " .. slayerTaskName
-                .. "  Kills: " .. slayerKillCount
-                .. (remaining > 0 and "  Resterend: " .. remaining or "")
-            API.RandomSleep2(400, 100, 50)
-        end
-    end
-end
 
 --------------------------------------------------------------------------------
 -- HELPERS — Presets
@@ -824,10 +507,6 @@ local function savePreset(name)
             entry.id, entry.name, entry.price))
     end
     f:write("    },\n")
-    -- Slayer
-    f:write("    slayerEnabled      = " .. tostring(slayerEnabled) .. ",\n")
-    f:write("    slayerMasterIndex  = " .. tostring(slayerMasterIndex) .. ",\n")
-    f:write("    slayerTaskName     = " .. string.format("%q", slayerTaskName) .. ",\n")
     f:write("}\n")
     f:close()
     currentStatus = "Saved: " .. name
@@ -891,15 +570,6 @@ local function loadPreset(name)
             end
         end
     end
-    -- Slayer
-    if type(data.slayerEnabled) == "boolean" then slayerEnabled = data.slayerEnabled end
-    if type(data.slayerMasterIndex) == "number" then
-        slayerMasterIndex = math.max(1, math.min(data.slayerMasterIndex, #SLAYER_MASTERS))
-    end
-    if type(data.slayerTaskName) == "string" then slayerTaskName = data.slayerTaskName end
-    slayerPhase       = "idle"
-    slayerKillCount   = 0
-    currentSlayerTask = nil
     -- Reset wiki fetch so the drop table auto-refreshes for the loaded target
     wikiLastFetched = ""
     wikiDrops       = {}
@@ -949,102 +619,62 @@ end
 --------------------------------------------------------------------------------
 
 local function drawTargetTab()
-    -- ── Slayer ──────────────────────────────────────────────────────────────
-    local slayerWasEnabled = slayerEnabled
-    slayerEnabled, _ = gui:checkbox("Enable Slayer", slayerEnabled)
-    if slayerWasEnabled ~= slayerEnabled then
-        running = false; slayerPhase = "idle"; currentStatus = "Stopped"
-    end
-
-    if slayerEnabled then
-        gui:spacing(1)
-        if #SLAYER_MASTER_NAMES > 0 then
-            local newIdx, mc = gui:combo("##mastercombo", slayerMasterIndex, SLAYER_MASTER_NAMES, 9)
-            if mc then slayerMasterIndex = newIdx; slayerPhase = "idle" end
-            local master = SLAYER_MASTERS[slayerMasterIndex]
-            if master then
-                gui:spacing(1)
-                if gui:beginInfoTable("##masterinfo") then
-                    gui:tableRow("Master",      master.name)
-                    gui:tableRow("Req. Combat", tostring(master.reqCombat))
-                    gui:tableRow("Req. Slayer", tostring(master.reqSlayer))
-                end
-                gui:endColumns()
-            end
-        else
-            gui:text("SlayerMasters.lua niet gevonden.", "warning")
+    -- ── NPC target ──────────────────────────────────────────────────────────
+    gui:text("NPC List", "hint")
+    gui:spacing(1)
+    if gui:beginColumns("##caprow", { 0.75, 0.25 }) then
+        gui:nextRow()
+        if gui:button("Scan Nearby") then scanNearbyNPCs() end
+        gui:nextColumn()
+        if gui:buttonSecondary("X  Remove") then
+            removeSelected(); running = false
         end
+    end
+    gui:endColumns()
+    gui:spacing(2)
 
+    local comboItems = #capturedDisplay > 0 and capturedDisplay or { "-- No NPCs found yet --" }
+    local newIdx, changed = gui:combo("##npccombo", selectedIndex, comboItems, 12)
+    if changed and #capturedNames > 0 then
+        selectedIndex = newIdx; manualName = ""; running = false; currentStatus = "Target changed"
+    end
+    gui:spacing(1)
+
+    if gui:beginColumns("##distrow", { 0.45, 0.55 }) then
+        gui:nextRow()
+        gui:text("Scan distance:", "label")
+        gui:nextColumn()
+        local newDist, dc = gui:inputInt("##dist", scanDistance, 5, 10)
+        if dc then scanDistance = math.max(5, math.min(newDist, 100)) end
+    end
+    gui:endColumns()
+
+    if gui:collapsingHeader("Manual name (case-sensitive)") then
         gui:spacing(1)
-        gui:text("Task monster", "label")
+        local newName, nc = gui:inputText("##manualname", manualName)
+        if nc then
+            manualName = newName; if manualName ~= "" then running = false end
+        end
         gui:spacing(1)
-        local newTask, tc = gui:inputText("##taskmonster", slayerTaskName)
-        if tc then slayerTaskName = newTask end
-        gui:spacing(1)
-        local phaseLabel = slayerPhase == "to_master" and "Reizen naar master"
-                        or slayerPhase == "get_task"  and "Task ophalen..."
-                        or slayerPhase == "killing"   and ("Killing: " .. (slayerTaskName ~= "" and slayerTaskName or "?"))
-                        or "Klaar om te starten"
-        gui:statusText(phaseLabel, running and "success" or "info")
+        if manualName ~= "" then gui:statusText("Using manual: " .. manualName, "info") end
     end
     gui:separator()
 
-    -- ── NPC target (hidden when slayer is active) ────────────────────────────
-    if not slayerEnabled then
-        gui:text("NPC List", "hint")
-        gui:spacing(1)
-        if gui:beginColumns("##caprow", { 0.75, 0.25 }) then
-            gui:nextRow()
-            if gui:button("Scan Nearby") then scanNearbyNPCs() end
-            gui:nextColumn()
-            if gui:buttonSecondary("X  Remove") then removeSelected(); running = false end
-        end
-        gui:endColumns()
-        gui:spacing(2)
-
-        local comboItems = #capturedDisplay > 0 and capturedDisplay or { "-- No NPCs found yet --" }
-        local newIdx, changed = gui:combo("##npccombo", selectedIndex, comboItems, 12)
-        if changed and #capturedNames > 0 then
-            selectedIndex = newIdx; manualName = ""; running = false; currentStatus = "Target changed"
-        end
-        gui:spacing(1)
-
-        if gui:beginColumns("##distrow", { 0.45, 0.55 }) then
-            gui:nextRow()
-            gui:text("Scan distance:", "label")
-            gui:nextColumn()
-            local newDist, dc = gui:inputInt("##dist", scanDistance, 5, 10)
-            if dc then scanDistance = math.max(5, math.min(newDist, 100)) end
-        end
-        gui:endColumns()
-
-        if gui:collapsingHeader("Manual name (case-sensitive)") then
-            gui:spacing(1)
-            local newName, nc = gui:inputText("##manualname", manualName)
-            if nc then manualName = newName; if manualName ~= "" then running = false end end
-            gui:spacing(1)
-            if manualName ~= "" then gui:statusText("Using manual: " .. manualName, "info") end
-        end
-        gui:separator()
-    end
-
     -- ── Start / Stop ────────────────────────────────────────────────────────
-    local targetName = slayerEnabled and slayerTaskName or getTargetName()
-    local canStart   = slayerEnabled and true or (targetName ~= nil and targetName ~= "")
+    local targetName = getTargetName()
+    local canStart   = targetName ~= nil and targetName ~= ""
 
     if running then
         if gui:buttonDanger("  Stop  ") then
-            running = false; xpTracking = false; slayerPhase = "idle"; currentStatus = "Stopped"
+            running = false; xpTracking = false; currentStatus = "Stopped"
         end
     elseif canStart then
-        local label = slayerEnabled and "  Start Slayer  " or "  Start Fighting  "
-        if gui:buttonSuccess(label) then
-            running     = true
-            slayerPhase = "idle"
+        if gui:buttonSuccess("  Start Fighting  ") then
+            running       = true
             currentStatus = "Starting..."
             startTracking()
         end
-    elseif not slayerEnabled then
+    else
         gui:text("Scan for NPCs or enter a name first.", "hint")
     end
 
@@ -1053,18 +683,10 @@ local function drawTargetTab()
 
     gui:spacing(1)
     if gui:beginInfoTable("##combatinfo") then
-        if slayerEnabled then
-            local master = SLAYER_MASTERS[slayerMasterIndex]
-            gui:tableRow("Master",    master and master.name or "?")
-            gui:tableRow("Task",      slayerTaskName ~= "" and slayerTaskName or "—")
-            gui:tableRow("Phase",     slayerPhase)
-            gui:tableRow("Kills",     tostring(slayerKillCount))
-        else
-            gui:tableRow("Target",   targetName or "—")
-            gui:tableRow("Distance", scanDistance .. " tiles")
-        end
+        gui:tableRow("Target", targetName or "—")
+        gui:tableRow("Distance", scanDistance .. " tiles")
         gui:tableRow("Looting", lootEnabled and (#lootList .. " item(s)") or "disabled")
-        gui:tableRow("State",   running and "Running" or "Idle")
+        gui:tableRow("State", running and "Running" or "Idle")
     end
     gui:endColumns()
 end
@@ -1195,9 +817,16 @@ local function drawStatsTab()
     local lootElapsed   = lootSessionStart > 0 and (os.clock() - lootSessionStart) or 0
     local lootGpPerHour = (lootElapsed > 5) and (lootTotalGP / lootElapsed * 3600) or 0
 
-    local sorted = {}
+    local sorted        = {}
     for id, entry in pairs(lootLog) do
-        sorted[#sorted + 1] = { id = id, name = entry.name, qty = entry.qty, gpEach = entry.gpEach, gpTotal = entry.gpTotal }
+        sorted[#sorted + 1] = {
+            id = id,
+            name = entry.name,
+            qty = entry.qty,
+            gpEach = entry.gpEach,
+            gpTotal = entry
+                .gpTotal
+        }
     end
     table.sort(sorted, function(a, b) return a.gpTotal > b.gpTotal end)
 
@@ -1205,8 +834,8 @@ local function drawStatsTab()
         gui:text("No loot recorded yet.", "hint")
     else
         if ImGui.BeginTable("##lootlog", 4, 0) then
-            ImGui.TableSetupColumn("Item",  ImGuiTableColumnFlags.WidthStretch, 1)
-            ImGui.TableSetupColumn("Qty",   ImGuiTableColumnFlags.WidthFixed, 36)
+            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 1)
+            ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 36)
             ImGui.TableSetupColumn("GP/ea", ImGuiTableColumnFlags.WidthFixed, 60)
             ImGui.TableSetupColumn("Total", ImGuiTableColumnFlags.WidthFixed, 64)
             ImGui.TableHeadersRow()
@@ -1222,7 +851,7 @@ local function drawStatsTab()
         gui:spacing(1)
         if gui:beginInfoTable("##loottotals") then
             gui:tableRow("Total GP", lootTotalGP > 0 and formatGP(lootTotalGP) .. " gp" or "—")
-            gui:tableRow("GP / hr",  lootGpPerHour > 0 and formatGP(lootGpPerHour) .. " gp" or "—")
+            gui:tableRow("GP / hr", lootGpPerHour > 0 and formatGP(lootGpPerHour) .. " gp" or "—")
         end
         gui:endColumns()
     end
@@ -1259,7 +888,7 @@ local function drawLootTab()
         gui:text(wikiNpcName ~= "" and wikiNpcName or "—", "hint")
         gui:nextColumn()
         if gui:button("Ververs") then
-            wikiLastFetched  = ""
+            wikiLastFetched = ""
         end
     end
     gui:endColumns()
@@ -1458,34 +1087,30 @@ while API.Read_LoopyLoop() do
         fetchWikiDrops()
     end
     if running then
-        if slayerEnabled then
-            runSlayerLoop()
+        local target = getTargetName()
+
+        if not target or target == "" then
+            running = false; currentStatus = "No target set"
         else
-            local target = getTargetName()
+            eatFoodFromInv()
+            if eatFood and not hasFoodInInv() then
+                teleportToWarRetreat(); break
+            end
 
-            if not target or target == "" then
-                running = false; currentStatus = "No target set"
+            local targetHP = API.GetTargetHealth()
+            local alive    = targetHP > 0
+
+            if alive then
+                wasInCombat = true
+                currentStatus = "In combat: " .. target .. "  HP: " .. targetHP
+                API.RandomSleep2(300, 50, 0)
             else
-                eatFoodFromInv()
-                if eatFood and not hasFoodInInv() then
-                    teleportToWarRetreat(); break
-                end
-
-                local targetHP = API.GetTargetHealth()
-                local alive    = targetHP > 0
-
-                if alive then
-                    wasInCombat = true
-                    currentStatus = "In combat: " .. target .. "  HP: " .. targetHP
-                    API.RandomSleep2(300, 50, 0)
-                else
-                    if wasInCombat then wasInCombat = false end
-                    lootGroundItems()
-                    if buryBones then buryBonesFromInv() end
-                    attackTarget(target)
-                    currentStatus = "Attacking: " .. target
-                    API.RandomSleep2(400, 100, 50)
-                end
+                if wasInCombat then wasInCombat = false end
+                lootGroundItems()
+                if buryBones then buryBonesFromInv() end
+                attackTarget(target)
+                currentStatus = "Attacking: " .. target
+                API.RandomSleep2(400, 100, 50)
             end
         end
     else

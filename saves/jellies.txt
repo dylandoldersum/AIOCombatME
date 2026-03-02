@@ -1,0 +1,31 @@
+return {
+    manualName      = "",
+    selectedIndex   = 1,
+    scanDistance    = 30,
+    trackedSkill    = 5,
+    capturedNames   = {
+        "Jelly",
+        "Herman",
+        "Turoth",
+        "Kurask",
+    },
+    capturedDisplay = {
+        "Jelly  (Lv.61  |  1 tiles)",
+        "Herman  (Lv.?  |  1 tiles)",
+        "Turoth  (Lv.60  |  24 tiles)",
+        "Kurask  (Lv.78  |  29 tiles)",
+    },
+    eatFood         = true,
+    eatThreshold    = 50,
+    foodList        = {
+        { id = 385, name = "Shark" },
+    },
+    lootEnabled     = true,
+    buryBones       = false,
+    lootList        = {
+        { id = 47310, name = "Medium plated rune salvage", price = 22387 },
+        { id = 617, name = "Coins", price = 0 },
+        { id = 892, name = "Rune arrow", price = 153 },
+        { id = 12159, name = "Green charm", price = 0 },
+    },
+}
