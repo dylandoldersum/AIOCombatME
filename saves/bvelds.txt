@@ -1,0 +1,30 @@
+return {
+    manualName      = "",
+    selectedIndex   = 1,
+    scanDistance    = 30,
+    trackedSkill    = 6,
+    capturedNames   = {
+        "Bloodveld",
+        "Herman",
+        "Infernal Mage",
+    },
+    capturedDisplay = {
+        "Bloodveld  (Lv.52  |  1 tiles)",
+        "Herman  (Lv.?  |  2 tiles)",
+        "Infernal Mage  (Lv.63  |  9 tiles)",
+    },
+    eatFood         = true,
+    eatThreshold    = 50,
+    foodList        = {
+        { id = 385, name = "Shark" },
+    },
+    lootEnabled     = true,
+    buryBones       = false,
+    lootList        = {
+        { id = 12159, name = "Green charm", price = 0 },
+        { id = 892, name = "Rune arrow", price = 153 },
+        { id = 617, name = "Coins", price = 0 },
+        { id = 12158, name = "Gold charm", price = 0 },
+        { id = 12160, name = "Crimson charm", price = 0 },
+    },
+}
